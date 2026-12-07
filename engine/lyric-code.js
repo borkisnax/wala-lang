@@ -70,7 +70,7 @@
           <span><span class="hb" id="hb">*</span> <b id="bpm">72</b> bpm</span>
           <span id="probs">${PROBLEMS}</span>
           <span id="pos">Ln 1, Col 1</span>
-          <span>${escAttr(FILE)} · UTF-8 · JavaScript · ryo-builds</span>
+          <span>${escAttr(FILE)} · UTF-8 · JavaScript</span>
         </div>
         <div id="editor"><div id="lines"></div></div>
         <div id="term"></div>
@@ -81,6 +81,7 @@
     <canvas id="dust"></canvas>
     <div id="flash"></div><div id="dim"></div><div id="moire"></div><div id="grain"></div><div id="vignette"></div>
     <div id="hint">// couldn't load the lyrics<br>// check your internet, or put a <b>lyrics.lrc</b> next to this page</div>
+    <div id="replay"><span class="p">$</span> node ${escAttr(FILE)} <span class="again">&#8635; replay</span><span class="cursor blink"></span><small>click or press any key to play again</small></div>
     ${AUDIO_SRC ? `<div id="gate"><span class="p">$</span> node ${escAttr(FILE)}<span class="cursor blink"></span><small>click or press any key to run · drop audio.mp3 to sync sound</small></div>` : ""}`);
   if (AUDIO_SRC) $("crt").classList.add("wait");
 
@@ -355,8 +356,26 @@
     };
     addEventListener("pointerdown", go); addEventListener("keydown", go, true);
   }
+  // ---- replay: after the ending's power-off, offer to run the whole sequence again ----
+  let replayReady = false;
+  function showReplay() { if (replayReady) return; replayReady = true; $("replay").classList.add("show"); }
+  function hideReplay() { replayReady = false; $("replay").classList.remove("show"); }
+  function replay() {
+    hideReplay();
+    const crt = $("crt");
+    crt.classList.remove("off", "boot"); void crt.offsetWidth; crt.classList.add("boot");   // CRT powers back on
+    shot = SHOTS.wide; Object.assign(cam, shot);
+    trauma = punch = flash = focus = kbGlow = bpmBoost = 0; beatPhase = 0; flatlined = false;
+    hearts.length = 0;
+    seek(startTime());   // frame() sees the clock jump back and resets every line, the ending and the beat index
+  }
+  $("replay").addEventListener("pointerdown", e => { e.stopPropagation(); if (replayReady) replay(); });
   addEventListener("keydown", e => {
     if (!started) return;
+    if (replayReady) {
+      if (e.ctrlKey || e.metaKey || e.altKey || ["Shift", "Control", "Alt", "Meta", "F5", "F11", "F12"].includes(e.key)) return;
+      e.preventDefault(); replay(); return;
+    }
     if (e.code === "Space") {
       e.preventDefault();
       if (audio && audioLive) { audio.paused ? audio.play() : audio.pause(); }
@@ -364,7 +383,7 @@
     }
     if (e.code === "ArrowRight") seek(songTime() + 5);
     if (e.code === "ArrowLeft") seek(songTime() - 5);
-    if (e.code === "KeyR") seek(startTime());
+    if (e.code === "KeyR") replay();
     if (e.code === "KeyF") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   });
 
@@ -482,6 +501,7 @@
         term.style.display = "none"; term.innerHTML = ""; flatlined = false;
         $("editor").classList.remove("over"); $("crt").classList.remove("off"); $("hb").classList.remove("dead");
         $("probs").innerHTML = PROBLEMS;
+        hideReplay();
         fired.forEach(f => f.startsWith("end") && fired.delete(f));
         for (const k in endShown) delete endShown[k];
       }
@@ -521,6 +541,7 @@
     });
     term.innerHTML = html;
     if (e > END.powerOffAt && !fired.has("off")) { fired.add("off"); $("crt").classList.add("off"); }
+    if (e > END.powerOffAt + 2.6) showReplay();   // crtOff animation (2.4s) has finished: screen is dark
   }
 
   // ================= dust + hearts (canvas in front of the lens) =================

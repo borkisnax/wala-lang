@@ -160,6 +160,15 @@ body { margin: 0; overflow: hidden; background: #000; color: var(--fn); font-fam
 #gate .cursor { margin-left: .3em; }
 #gate small { display: block; margin-top: 1.4em; font-size: .55em; letter-spacing: .12em; color: #5d626c; text-transform: lowercase; }
 
+/* replay prompt (shown once the ending has powered the screen off) */
+#replay { position: fixed; left: 50%; top: 46%; transform: translate(-50%,-50%); z-index: 8; cursor: pointer;
+  font-size: clamp(15px, 1.6vw, 24px); color: #c9ccd3; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity 1.2s; }
+#replay.show { opacity: 1; pointer-events: auto; }
+#replay .p { color: var(--accent); }
+#replay .again { color: #fff; text-shadow: 0 0 .6em rgba(var(--glow), .6); }
+#replay .cursor { margin-left: .3em; }
+#replay small { display: block; margin-top: 1.4em; font-size: .55em; letter-spacing: .12em; color: #5d626c; text-transform: lowercase; }
+
 @media (prefers-reduced-motion: reduce) { #grain, .g, .gl { animation: none; } }
 
 
