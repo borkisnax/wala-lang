@@ -161,3 +161,17 @@ body { margin: 0; overflow: hidden; background: #000; color: var(--fn); font-fam
 #gate small { display: block; margin-top: 1.4em; font-size: .55em; letter-spacing: .12em; color: #5d626c; text-transform: lowercase; }
 
 @media (prefers-reduced-motion: reduce) { #grain, .g, .gl { animation: none; } }
+
+/* ---------- performance tiers (body.lite / body.ultra, set by the engine) ---------- */
+#qtoast { position: fixed; right: 16px; bottom: 14px; z-index: 9; font-size: 12px; color: #8d919a; opacity: 0; transition: opacity .4s; pointer-events: none; }
+.lite #grain, .lite #glare { display: none; }
+.lite #flash { mix-blend-mode: normal; }
+.lite #kbWrap, .lite #tabs, .lite #status, .lite #mini { filter: none; }
+.lite .line { transition: opacity .3s; }
+.lite .gl { animation: none; }
+.lite .cursor { box-shadow: 0 0 .4em var(--cursor); }
+.lite .k { text-shadow: none; box-shadow: none; transition: none; }
+.lite .k.hit { box-shadow: none; background: rgba(var(--kc), .35); }
+.ultra #moire, .ultra #mini, .ultra #screenGlow, .ultra #kbWrap::before { display: none; }
+.ultra .g, .ultra .gl { animation: none; text-shadow: none; }
+.ultra #world, .ultra #editor { will-change: auto; }
