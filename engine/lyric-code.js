@@ -5,8 +5,25 @@
 */
 (() => {
   const S = window.SONG || {};
-  const $ = id => document.getElementById(id);
+  const _els = {};
+  const $ = id => _els[id] || (_els[id] = document.getElementById(id));   // cached lookups (called every frame)
   const root = document.documentElement.style;
+
+  // ---- quality tiers: 2 = full, 1 = no heavy filters, 0 = lite (no grain/blur/filters). Auto-downgrades if fps drops. ----
+  // Override with ?q=0|1|2 in the URL.
+  let Q = (() => {
+    const q = parseInt(new URLSearchParams(location.search).get("q"), 10);
+    if (q >= 0 && q <= 2) return q;
+    const weak = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
+    const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+    return weak ? (mobile ? 0 : 1) : 2;
+  })();
+  const FIXED_Q = new URLSearchParams(location.search).has("q");
+  function applyQ() {
+    const c = document.documentElement.classList;
+    c.remove("q0", "q1", "q2"); c.add("q" + Q);
+  }
+  applyQ();
 
   // ================= config + defaults =================
   const SHAKE = S.shake ?? 1;
@@ -359,8 +376,8 @@
     trauma = Math.min(1, trauma + amount * SHAKE);
     punch = Math.max(punch, zoom * SHAKE);
     if (red > 0 && red >= flash) {
-      root.setProperty("--fc", col);
-      root.setProperty("--kc", col); kcIsBase = false;
+      $("flash").style.setProperty("--fc", col);
+      $("kbWrap").style.setProperty("--kc", col); kcIsBase = false;
       kbGlow = Math.max(kbGlow, red);
     }
     flash = Math.max(flash, red);
@@ -412,8 +429,8 @@
     if (!named && (SHIFTED[ch] || /[A-Z]/.test(ch))) keys.push("Shift");
     for (const k of keys) {
       const el = keyEls[k]; if (!el) continue;
-      el.classList.remove("hit"); void el.offsetWidth; el.classList.add("hit");
-      setTimeout(() => el.classList.remove("hit"), 110);
+      el.classList.add("hit");
+      clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("hit"), 110);
     }
   }
 
@@ -507,81 +524,83 @@
   }
 
   // ================= dust + hearts (canvas in front of the lens) =================
-  // ---- performance tiers: 0 = full effects, 1 = lite (no filters/blend/grain), 2 = minimal (+30fps cap, no specks) ----
-  // ?q=hi|lite|min forces a tier; otherwise low-end hardware starts on lite and the engine drops a tier if fps stays low.
-  // Press Q to cycle tiers by hand.
-  const QP = new URLSearchParams(location.search).get("q");
-  const QMAP = { hi: 0, high: 0, 0: 0, lite: 1, low: 1, 1: 1, min: 2, ultra: 2, 2: 2 };
-  let AUTO = !(QP in QMAP);
-  let LEVEL = !AUTO ? QMAP[QP] : ((navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 || matchMedia("(pointer:coarse)").matches ? 1 : 0);
-  let autoFrom = 0, fpsAcc = 0, fpsN = 0;
   const dc = $("dust"), dx = dc.getContext("2d");
   let DW = 0, DH = 0;
   const specks = Array.from({ length: 26 }, () => ({ x: Math.random(), y: Math.random(), r: 2 + Math.random() * 9, a: .025 + Math.random() * .08, vx: (Math.random() - .5) * .008, vy: -.004 - Math.random() * .01 }));
   const hearts = [];
-  function sizeDust() { const d = LEVEL ? 1 : Math.min(2, devicePixelRatio || 1); DW = innerWidth; DH = innerHeight; dc.width = DW * d; dc.height = DH * d; dx.setTransform(d, 0, 0, d, 0, 0); }
-  addEventListener("resize", sizeDust);
-  function setLevel(n, toast) {
-    LEVEL = n;
-    document.body.classList.toggle("lite", n >= 1); document.body.classList.toggle("ultra", n >= 2);
-    sizeDust();
-    for (let i = 0; i < lines.length; i++) { const el = $("L" + i); if (el && n) el.style.filter = "none"; }
-    if (toast) { let t = $("qtoast"); if (!t) { t = document.createElement("div"); t.id = "qtoast"; document.body.appendChild(t); }
-      t.textContent = "quality: " + ["high", "lite", "minimal"][n] + "  (Q to change)"; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => t.style.opacity = 0, 1800); }
+  function sizeDust() { const d = Q === 0 ? 1 : Math.min(1.5, devicePixelRatio || 1); DW = innerWidth; DH = innerHeight; dc.width = DW * d; dc.height = DH * d; dx.setTransform(d, 0, 0, d, 0, 0); }
+  addEventListener("resize", sizeDust); sizeDust();
+  // sprites drawn once, then just blitted with drawImage
+  function mkSprite(size, draw) { const c = document.createElement("canvas"); c.width = c.height = size; draw(c.getContext("2d"), size); return c; }
+  const SPECK = mkSprite(64, (g, n) => { const r = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); r.addColorStop(0, "rgba(255,240,230,1)"); r.addColorStop(1, "rgba(255,240,230,0)"); g.fillStyle = r; g.fillRect(0, 0, n, n); });
+  function heartSprite(blur) {
+    return mkSprite(96, (g, n) => {
+      const s = 24, X = n / 2, Y = n / 2 + 6;
+      if (blur && Q > 0) g.filter = "blur(3px)";
+      g.fillStyle = "rgb(255,160,170)"; g.beginPath(); g.moveTo(X, Y + s * .35);
+      g.bezierCurveTo(X - s, Y - s * .3, X - s * .45, Y - s, X, Y - s * .45);
+      g.bezierCurveTo(X + s * .45, Y - s, X + s, Y - s * .3, X, Y + s * .35); g.fill();
+    });
   }
-  setLevel(LEVEL);
-  addEventListener("keydown", e => { if (e.code === "KeyQ" && started) { AUTO = false; setLevel((LEVEL + 1) % 3, true); } });
+  const HEART = [heartSprite(false), heartSprite(true)];
   function spawnHeart(burst) {
-    if (hearts.length > (LEVEL ? 10 : 40)) return;
+    if (hearts.length > (Q === 0 ? 10 : 30)) return;
     hearts.push({ x: burst ? .3 + Math.random() * .4 : Math.random(), y: burst ? .5 + Math.random() * .1 : 1.05,
       s: 10 + Math.random() * 22, vy: -(.04 + Math.random() * .06), sway: Math.random() * 6, age: 0, life: 6 + Math.random() * 4, blur: Math.random() < .5 });
   }
   function burstHearts(n) { for (let i = 0; i < n; i++) spawnHeart(true); }
-  function heartPath(X, Y, s) {
-    dx.beginPath(); dx.moveTo(X, Y + s * .35);
-    dx.bezierCurveTo(X - s, Y - s * .3, X - s * .45, Y - s, X, Y - s * .45);
-    dx.bezierCurveTo(X + s * .45, Y - s, X + s, Y - s * .3, X, Y + s * .35); dx.fill();
-  }
   function drawDust(dt, T) {
     dx.clearRect(0, 0, DW, DH);
-    const nS = LEVEL === 0 ? specks.length : LEVEL === 1 ? 8 : 0;
-    for (let si = 0; si < nS; si++) {
-      const p = specks[si];
+    const nSpecks = Q === 0 ? 8 : specks.length;
+    for (let i = 0; i < nSpecks; i++) {
+      const p = specks[i];
       p.x = (p.x + p.vx * dt + 1) % 1; p.y = (p.y + p.vy * dt + 1) % 1;
-      const X = p.x * DW, Y = p.y * DH, R = p.r * (1 + focus * .3);
-      const g = dx.createRadialGradient(X, Y, 0, X, Y, R);
-      g.addColorStop(0, `rgba(255,240,230,${p.a})`); g.addColorStop(1, "rgba(255,240,230,0)");
-      dx.fillStyle = g; dx.beginPath(); dx.arc(X, Y, R, 0, Math.PI * 2); dx.fill();
+      const R = p.r * (1 + focus * .3);
+      dx.globalAlpha = Math.min(1, p.a);
+      dx.drawImage(SPECK, p.x * DW - R, p.y * DH - R, R * 2, R * 2);
     }
     for (let i = hearts.length - 1; i >= 0; i--) {
       const h = hearts[i];
       h.age += dt; h.y += h.vy * dt;
       if (h.age > h.life || h.y < -.1) { hearts.splice(i, 1); continue; }
       const a = Math.min(1, h.age / 1.2) * Math.min(1, (h.life - h.age) / 1.5);
-      dx.save();
-      dx.filter = h.blur && !LEVEL ? "blur(3px)" : "none";
-      dx.fillStyle = `rgba(255,${130 + Math.round(h.sway * 10)},170,${(a * .85).toFixed(3)})`;
-      heartPath(h.x * DW + Math.sin(T * .8 + h.sway) * 18, h.y * DH, h.s);
-      dx.restore();
+      dx.globalAlpha = a * .85;
+      const z = h.s / 24;                             // sprite heart is drawn at s=24, centre (48,54)
+      dx.drawImage(HEART[h.blur ? 1 : 0], h.x * DW + Math.sin(T * .8 + h.sway) * 18 - 48 * z, h.y * DH - 54 * z, 96 * z, 96 * z);
     }
+    dx.globalAlpha = 1;
   }
 
   // ================= main loop =================
-  let curIdx = -2, lineH = 0, lastFrame = now(), heartTimer = 0;
+  let curIdx = -2, lineH = 0, lastFrame = now(), heartTimer = 0, lastKbv = "", lastBpm = -1, lastDim = "";
   function indexAt(t) { let idx = -1; for (let i = 0; i < lines.length; i++) { if (lines[i].t <= t) idx = i; else break; } return idx; }
   function stepAt(L, el) { let s = -1; while (s + 1 < L.steps.length && L.steps[s + 1].t <= el) s++; return s; }
 
+  // FPS governor: if the average frame time stays above ~21ms (<48fps) for ~1.5s, drop one quality tier.
+  let gSum = 0, gN = 0, gBad = 0, gWarm = 0;
+  function govern(d) {
+    if (FIXED_Q || document.hidden || paused || d > 0.5) { gSum = gN = 0; return; }   // ignore tab switches / pauses / big hitches
+    if ((gWarm += d) < 2) return;                                                       // let boot animation + font load settle
+    gSum += d; if (++gN < 45) return;
+    const avg = gSum / gN; gSum = gN = 0;
+    gBad = avg > 0.021 ? gBad + 1 : 0;
+    if (gBad >= 2 && Q > 0) { Q--; gBad = 0; gWarm = 1; applyQ(); sizeDust(); if (curIdx >= 0) styleLines(curIdx); }
+  }
+
+  function styleLines(idx) {
+    lines.forEach((_, i) => {
+      const el = $("L" + i), d = idx - i;
+      el.classList.toggle("cur", d === 0);
+      if (d < 0 || d > 4) { el.style.opacity = 0; el.style.filter = "none"; el.style.visibility = "hidden"; return; }
+      el.style.visibility = "visible";
+      el.style.opacity = d === 0 ? 1 : Math.max(0, .6 - d * .13);
+      el.style.filter = d === 0 || Q === 0 ? "none" : `blur(${Math.min(7, d * 1.7)}px)`;
+    });
+  }
+
   function frame() {
-    const T = now(), rawDt = T - lastFrame;
-    if (LEVEL >= 2 && rawDt < 0.028) { requestAnimationFrame(frame); return; }   // minimal tier: ~30fps cap
-    const dt = Math.min(0.25, rawDt); lastFrame = T;
-    if (AUTO && started && LEVEL < 2 && !paused && document.visibilityState === "visible") {   // drop a tier if fps stays under ~45
-      if (!autoFrom) autoFrom = T + 2.5;
-      if (T > autoFrom) {
-        if (rawDt < 0.25) { fpsAcc += rawDt; fpsN++; }
-        if (fpsN >= 50) { if (fpsAcc / fpsN > 1 / 45) { setLevel(LEVEL + 1, true); autoFrom = T + 1.5; } fpsAcc = fpsN = 0; }
-      }
-    }
+    const T = now(), rawDt = T - lastFrame, dt = Math.min(0.25, rawDt); lastFrame = T;
+    govern(rawDt);
 
     if (started && lines.length) {
       syncAudio();
@@ -610,13 +629,7 @@
         const forward = idx > curIdx;
         curIdx = idx;
         $("lines").style.transform = `translateY(${-Math.max(0, idx) * lineH}px)`;
-        lines.forEach((_, i) => {
-          const el = $("L" + i), d = idx - i;
-          el.classList.toggle("cur", d === 0);
-          if (d < 0) { el.style.opacity = 0; return; }
-          el.style.opacity = d === 0 ? 1 : Math.max(0, .6 - d * .13);
-          el.style.filter = d === 0 || LEVEL ? "none" : `blur(${Math.min(7, d * 1.7)}px)`;
-        });
+        styleLines(idx);
         hideAC(); drawMini(idx);
         if (idx >= 0) {
           const pick = pickShot(idx, lines[idx]);
@@ -679,12 +692,12 @@
     const life = !sadEnd ? 1 : Math.max(0, 1 - Math.max(0, endE - 2.4) / (END.heartStops - 2.4));
     flatlined = life <= 0;
     const bpm = flatlined ? 0 : (bpmBase + bpmBoost + (happyEnd ? 6 : 0)) * (0.35 + 0.65 * life);
-    $("bpm").textContent = Math.round(bpm);
+    const bpmR = Math.round(bpm); if (bpmR !== lastBpm) { lastBpm = bpmR; $("bpm").textContent = bpmR; }
     $("hb").classList.toggle("dead", flatlined);
     if (started && !flatlined && !paused) { beatPhase += dt * bpm / 60; if (beatPhase >= 1) { beatPhase -= 1; lubDub(0.25 + 0.75 * life); } }
 
     // happy ending: hearts drift up
-    if (happyEnd && endE > 2.5 && endE < END.fadeAt + 1) { heartTimer -= dt; if (heartTimer <= 0) { heartTimer = LEVEL ? .4 : .18; spawnHeart(false); } }
+    if (happyEnd && endE > 2.5 && endE < END.fadeAt + 1) { heartTimer -= dt; if (heartTimer <= 0) { heartTimer = .18; spawnHeart(false); } }
 
     // ---- camera ----
     trauma = Math.max(0, trauma - dt * 1.5);
@@ -692,7 +705,7 @@
     flash = Math.max(0, flash - dt * 3.2);
     focus = Math.max(0, focus - dt * 9);
     kbGlow = Math.max(0, kbGlow - dt * 2.5);
-    if (kbGlow < 0.05 && !kcIsBase) { root.setProperty("--kc", COLORS.keys); kcIsBase = true; }
+    if (kbGlow < 0.05 && !kcIsBase) { $("kbWrap").style.setProperty("--kc", COLORS.keys); kcIsBase = true; }
     panX += (panTarget - panX) * Math.min(1, dt * 7);
     if (endE !== null) shot = sadEnd ? SHOTS.far : SHOTS.warm;
     const k = 1 - Math.exp(-dt * (endE !== null ? 0.3 : 2.2));
@@ -710,15 +723,17 @@
     const moodF = !mood ? "" : sadEnd
       ? ` grayscale(${(mood * .92).toFixed(2)}) brightness(${(1 - mood * .3).toFixed(2)})`
       : ` sepia(${(mood * .22).toFixed(2)}) saturate(${(1 + mood * .3).toFixed(2)}) brightness(${(1 + mood * .08).toFixed(2)})`;
-    world.style.filter = LEVEL >= 2 ? "none" : LEVEL ? (moodF.trim() || "none") : (s > 0.01 ? `drop-shadow(${ca}px 0 0 rgba(255,0,50,.45)) drop-shadow(-${ca}px 0 0 rgba(0,220,255,.4)) blur(${(s * 1.6).toFixed(2)}px)` : "") + moodF || "none";
+    world.style.filter = Q === 0 ? "none" : ((Q === 2 && s > 0.02 ? `drop-shadow(${ca}px 0 0 rgba(255,0,50,.45)) drop-shadow(-${ca}px 0 0 rgba(0,220,255,.4)) blur(${(s * 1.6).toFixed(2)}px)` : "") + moodF || "none");
     $("kbWrap").style.opacity = sadEnd ? 1 - Math.min(1, Math.max(0, (endE - 4) / 6)) * 0.9 : 1;
     $("tilt").style.transform = `translate(${cam.x}vw, ${cam.y}vh) scale(${cam.z}) rotateX(${cam.rx}deg) rotateY(${cam.ry}deg) rotateZ(${cam.rz}deg)`;
     $("glare").style.transform = `translateX(${noise(T * .2, 9) * 4 + cam.ry * .6}%)`;
     $("editor").style.transform = `translateX(${panX}px)`;
-    $("editor").style.filter = !LEVEL && focus > 0.05 ? `blur(${focus}px)` : "none";
+    $("editor").style.filter = Q > 0 && focus > 0.05 ? `blur(${focus.toFixed(1)}px)` : "none";
     $("flash").style.opacity = flash;
-    $("dim").style.opacity = Math.min(0.92, 0.03 + Math.abs(noise(T * 9, 8)) * 0.05 + fade * 0.8);
-    root.setProperty("--kbGlow", (0.16 + kbGlow * 0.3).toFixed(3));
+    const dimV = Math.min(0.92, 0.03 + (Q === 0 ? 0.025 : Math.abs(noise(T * 9, 8)) * 0.05) + fade * 0.8).toFixed(3);
+    if (dimV !== lastDim) { lastDim = dimV; $("dim").style.opacity = dimV; }
+    const kbv = (0.16 + kbGlow * 0.3).toFixed(2);
+    if (kbv !== lastKbv) { lastKbv = kbv; $("kbWrap").style.setProperty("--kbGlow", kbv); }
     drawDust(dt, T);
 
     requestAnimationFrame(frame);

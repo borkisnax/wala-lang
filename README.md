@@ -11,6 +11,12 @@ Options: `--port N`, `--t SECONDS`, `--no-browser`. Keys: Space pause, arrows se
 - `songs/softspot/audio.mp3` - excerpt of the track (0:50.72 onward); lyric times in `index.html` are shifted to match.
 - Song audio and lyrics belong to their rights holders; the mp3 is for personal use only.
 
+## Performance
+
+The engine picks a quality tier on load (low-core / low-memory / mobile devices start lower) and auto-downgrades if the
+frame rate drops below ~48fps for a couple of seconds: `q2` full look -> `q1` no blur/chromatic filters -> `q0` lite (no grain,
+glare, blur or glow animations). Force one with `?q=0`, `?q=1` or `?q=2` in the URL.
+
 ## Audio
 
 `songs/softspot/audio.mp3` is committed so the repo runs as-is. It is loudness-normalized (-18 LUFS, about 10 dB
